@@ -852,3 +852,126 @@ class TestMutagenizeAllowedChars:
             )
             with pytest.raises(ValueError, match="not in allowed_chars"):
                 pool.generate_library(num_seqs=1, seed=42)
+
+
+class TestAllowedMutChars:
+    """Test allowed_mut_chars, which names mutation targets rather than permitted content."""
+
+    def test_parent_base_need_not_be_allowed(self):
+        """A parent base outside the allowed set is mutated into that set."""
+        with pp.Party() as party:
+            pool = mutagenize(
+                "AAAA", num_mutations=4, allowed_mut_chars="YYYY", mode="random"
+            ).named("mutant")
+
+        df = pool.generate_library(num_seqs=20, seed=0)
+        for seq in df["seq"]:
+            assert set(seq) <= set("CT")
+
+    def test_one_string_serves_several_parents(self):
+        """The same string applies to parents carrying different bases."""
+        with pp.Party() as party:
+            parent = pp.from_seqs(["AAAA", "GGGG"], mode="sequential", seq_names=["p0", "p1"])
+            pool = parent.mutagenize(
+                num_mutations=2, allowed_mut_chars="TTTT", mode="random"
+            ).named("mutant")
+
+        df = pool.generate_library(num_cycles=10, seed=0)
+        assert set(df["name"]) == {"p0", "p1"}
+        for parent_seq, seq in zip(df["name"].map({"p0": "AAAA", "p1": "GGGG"}), df["seq"]):
+            assert sum(a != b for a, b in zip(parent_seq, seq)) == 2
+            assert set(seq) <= set(parent_seq) | {"T"}
+
+    def test_non_mutable_char(self):
+        """A '0' position is never mutated."""
+        with pp.Party() as party:
+            pool = mutagenize(
+                "AAAA", num_mutations=2, allowed_mut_chars="N0N0", mode="random"
+            ).named("mutant")
+
+        df = pool.generate_library(num_seqs=20, seed=0)
+        for seq in df["seq"]:
+            assert seq[1] == "A" and seq[3] == "A"
+            assert seq[0] != "A" and seq[2] != "A"
+
+    def test_non_mutable_char_in_allowed_chars(self):
+        """'0' marks a non-mutable position in allowed_chars as well."""
+        with pp.Party() as party:
+            pool = mutagenize("ACGT", num_mutations=2, allowed_chars="N0NN", mode="random").named(
+                "mutant"
+            )
+
+        df = pool.generate_library(num_seqs=20, seed=0)
+        for seq in df["seq"]:
+            assert seq[1] == "C"
+
+    def test_sequential_state_count(self):
+        """Sequential enumeration counts every allowed base, not one fewer."""
+        with pp.Party() as party:
+            pool = mutagenize(
+                "AAAA", num_mutations=1, allowed_mut_chars="YY00", mode="sequential"
+            ).named("mutant")
+            # 2 positions x 2 target bases
+            assert pool.operation.num_states == 4
+
+        df = pool.generate_library(num_cycles=1)
+        assert len(df) == 4
+        assert set(df["seq"]) == {"CAAA", "TAAA", "ACAA", "ATAA"}
+
+    def test_sequential_rejects_parent_base_in_targets(self):
+        """Sequential mode requires the parent base to be absent from the targets."""
+        with pp.Party() as party:
+            pool = mutagenize(
+                "AAAA", num_mutations=1, allowed_mut_chars="RRRR", mode="sequential"
+            ).named("mutant")
+            with pytest.raises(ValueError, match="exclude the base"):
+                pool.generate_library(num_cycles=1)
+
+    def test_random_mode_drops_parent_base_from_targets(self):
+        """In random mode a target equal to the parent base is simply not written."""
+        with pp.Party() as party:
+            pool = mutagenize(
+                "AAAA", num_mutations=4, allowed_mut_chars="RRRR", mode="random"
+            ).named("mutant")
+
+        df = pool.generate_library(num_seqs=10, seed=0)
+        for seq in df["seq"]:
+            assert seq == "GGGG"
+
+    def test_mutually_exclusive_with_allowed_chars(self):
+        """Giving both allowed_chars and allowed_mut_chars raises."""
+        with pp.Party() as party:
+            with pytest.raises(ValueError, match="not both"):
+                mutagenize("ACGT", num_mutations=1, allowed_chars="NNNN", allowed_mut_chars="NNNN")
+
+    def test_length_validation_counts_non_mutable_positions(self):
+        """'0' occupies a position when the spec length is checked."""
+        with pp.Party() as party:
+            pool = mutagenize(
+                "ACGT", num_mutations=1, allowed_mut_chars="N0N", mode="random"
+            ).named("mutant")
+            with pytest.raises(ValueError, match="allowed_mut_chars length"):
+                pool.generate_library(num_seqs=1, seed=0)
+
+    def test_invalid_char_error_names_the_argument(self):
+        """The invalid-character error names allowed_mut_chars."""
+        with pp.Party() as party:
+            with pytest.raises(ValueError, match="allowed_mut_chars contains invalid"):
+                mutagenize("ACGT", num_mutations=1, allowed_mut_chars="NNZN")
+
+    def test_design_cards(self):
+        """Design cards report the parent base and the base written."""
+        with pp.Party() as party:
+            pool = mutagenize(
+                "AAAA",
+                num_mutations=1,
+                allowed_mut_chars="TTTT",
+                mode="random",
+                cards=["positions", "wt_chars", "mut_chars"],
+            ).named("mutant")
+
+        df = pool.generate_library(num_seqs=5, seed=0)
+        wt_col = [c for c in df.columns if c.endswith("wt_chars")][0]
+        mut_col = [c for c in df.columns if c.endswith("mut_chars")][0]
+        assert all(t == ("A",) for t in df[wt_col])
+        assert all(t == ("T",) for t in df[mut_col])

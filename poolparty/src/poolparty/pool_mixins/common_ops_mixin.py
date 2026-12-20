@@ -28,6 +28,7 @@ class CommonOpsMixin:
         num_mutations: Optional[Integral] = None,
         mutation_rate: Optional[Real] = None,
         allowed_chars: Optional[str] = None,
+        allowed_mut_chars: Optional[str] = None,
         style: Optional[str] = None,
         prefix: Optional[str] = None,
         mode: ModeType = "random",
@@ -48,7 +49,14 @@ class CommonOpsMixin:
             Probability of mutation at each position (mutually exclusive with num_mutations).
         allowed_chars : Optional[str], default=None
             IUPAC string of same length as sequence, specifying allowed bases at each
-            position. Positions where only the wild-type is allowed are non-mutable.
+            position, with '0' for a non-mutable position. The parent base must be
+            allowed at its position, and mutation targets are the allowed bases minus
+            the parent base. Mutually exclusive with allowed_mut_chars.
+        allowed_mut_chars : Optional[str], default=None
+            IUPAC string of same length as sequence, naming the bases a mutation may
+            write at each position, with '0' for a non-mutable position. The parent
+            base need not appear, so one string can serve several parent sequences.
+            Mutually exclusive with allowed_chars.
         style : Optional[str], default=None
             Style to apply to mutated positions (e.g., 'red', 'blue bold').
         prefix : Optional[str], default=None
@@ -79,6 +87,7 @@ class CommonOpsMixin:
             num_mutations=num_mutations,
             mutation_rate=mutation_rate,
             allowed_chars=allowed_chars,
+            allowed_mut_chars=allowed_mut_chars,
             style=style,
             prefix=prefix,
             mode=mode,

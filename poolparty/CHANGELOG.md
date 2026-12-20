@@ -65,6 +65,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   faster barcode generation at scale.
 
 ### Added
+- `mutagenize` gains `allowed_mut_chars`, an alternative to `allowed_chars` that
+  names the bases a mutation may write at each position rather than the bases the
+  position may hold. The parent base need not appear in it, so one string can serve
+  several different parent sequences, which `allowed_chars` cannot do: it requires
+  each parent base to be among the bases allowed at its position. The two arguments
+  are mutually exclusive.
+
+  In `mode='sequential'`, `allowed_mut_chars` must exclude the base the parent
+  already carries at every position, because the enumeration is built from the
+  string alone before any parent sequence is read. A parent base that appears in
+  the string raises a `ValueError` at generation time. In `mode='random'` such a
+  base is simply dropped from that position's targets.
+
+- `'0'` in `allowed_chars` or `allowed_mut_chars` marks a position that may not be
+  mutated. It was already possible to express this in `allowed_chars` by listing
+  the position's own base, but only when every parent carries the same base there.
+
 - `from_vcf`: read a VCF and a reference FASTA and create reference and alternate
   windows around variants. By default, it emits one reference window per distinct
   usable site and one window per usable alternate. Design cards carry the VCF

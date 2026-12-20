@@ -13,6 +13,10 @@ from ..types import CardsType, Integral, ModeType, Optional, Real, RegionType, S
 from ..utils import dna_utils
 from ..utils.dna_seq import DnaSeq
 
+# Character marking a position that may not be mutated, in allowed_chars or
+# allowed_mut_chars. Chosen because it is neither an IUPAC code nor an ignore char.
+NON_MUTABLE_CHAR = "0"
+
 
 @beartype
 def mutagenize(
@@ -21,6 +25,7 @@ def mutagenize(
     num_mutations: Optional[Integral] = None,
     mutation_rate: Optional[Real] = None,
     allowed_chars: Optional[str] = None,
+    allowed_mut_chars: Optional[str] = None,
     style: Optional[str] = None,
     prefix: Optional[str] = None,
     mode: ModeType = "random",
@@ -46,8 +51,16 @@ def mutagenize(
         Probability of mutation at each position (mutually exclusive with num_mutations).
     allowed_chars : Optional[str], default=None
         IUPAC string of same length as sequence, specifying allowed bases at each position.
-        Each character is an IUPAC code (A, C, G, T, R, Y, S, W, K, M, B, D, H, V, N).
-        Positions where only the wild-type is allowed are treated as non-mutable.
+        Each character is an IUPAC code (A, C, G, T, R, Y, S, W, K, M, B, D, H, V, N),
+        or '0' for a position that may not be mutated. The parent base must be among
+        the bases allowed at its position. Mutation targets are the allowed bases minus
+        the parent base, so a position allowing only the parent base is non-mutable.
+        Mutually exclusive with allowed_mut_chars.
+    allowed_mut_chars : Optional[str], default=None
+        IUPAC string of same length as sequence, naming the bases a mutation may write
+        at each position, with '0' for a position that may not be mutated. Unlike
+        allowed_chars, the parent base need not appear, which lets one string serve
+        several different parent sequences. Mutually exclusive with allowed_chars.
     style : Optional[str], default=None
         Style to apply to mutated positions (e.g., 'red', 'blue bold').
     prefix : Optional[str], default=None
@@ -82,6 +95,7 @@ def mutagenize(
         num_mutations=num_mutations,
         mutation_rate=mutation_rate,
         allowed_chars=allowed_chars,
+        allowed_mut_chars=allowed_mut_chars,
         region=region,
         style=style,
         prefix=prefix,
@@ -118,6 +132,7 @@ class MutagenizeOp(Operation):
         num_mutations: Optional[Integral] = None,
         mutation_rate: Optional[Real] = None,
         allowed_chars: Optional[str] = None,
+        allowed_mut_chars: Optional[str] = None,
         region: RegionType = None,
         style: Optional[str] = None,
         prefix: Optional[str] = None,
@@ -159,34 +174,52 @@ class MutagenizeOp(Operation):
                     "mode='sequential' is not supported with mutation_rate (use num_mutations instead)"
                 )
 
+        if allowed_chars is not None and allowed_mut_chars is not None:
+            raise ValueError(
+                "Only one of allowed_chars or allowed_mut_chars can be provided, not both"
+            )
+
         self.num_mutations = num_mutations
         self.mutation_rate = mutation_rate
         self.allowed_chars = allowed_chars
+        self.allowed_mut_chars = allowed_mut_chars
         self._style = style
         self.alpha_size = len(dna_utils.BASES)
         self._mode = mode
 
-        # Validate and process allowed_chars if provided
-        self._allowed_bases_per_pos = None  # Will be set if allowed_chars is provided
+        # allowed_chars names the bases a position may hold, so the parent base counts as
+        # one of them; allowed_mut_chars names the mutation targets directly, which makes
+        # it independent of the parent sequence.
+        self._targets_only = allowed_mut_chars is not None
+        self._spec_chars = allowed_mut_chars if self._targets_only else allowed_chars
+        self._spec_arg_name = "allowed_mut_chars" if self._targets_only else "allowed_chars"
+
+        # Validate and process the allowed-character spec if provided
+        self._allowed_bases_per_pos = None  # Will be set if a spec is provided
         self._mutation_counts_from_allowed = None  # Pre-computed mutation counts
-        if allowed_chars is not None:
+        if self._spec_chars is not None:
             invalid_chars = set()
             allowed_bases_per_pos = []
             mutation_counts = []
-            for char in allowed_chars.upper():
+            for char in self._spec_chars.upper():
                 if char in dna_utils.IGNORE_CHARS:
                     continue  # Skip ignore chars (gaps, separators)
-                if char not in dna_utils.IUPAC_TO_DNA:
+                if char == NON_MUTABLE_CHAR:
+                    allowed_bases_per_pos.append(set())
+                    mutation_counts.append(0)
+                elif char not in dna_utils.IUPAC_TO_DNA:
                     invalid_chars.add(char)
                 else:
                     bases = set(dna_utils.IUPAC_TO_DNA[char])
                     allowed_bases_per_pos.append(bases)
-                    mutation_counts.append(len(bases) - 1)  # -1 for the wt
+                    mutation_counts.append(len(bases) if self._targets_only else len(bases) - 1)
             if invalid_chars:
                 raise ValueError(
-                    f"allowed_chars contains invalid IUPAC character(s): {sorted(invalid_chars)}. "
+                    f"{self._spec_arg_name} contains invalid IUPAC character(s): "
+                    f"{sorted(invalid_chars)}. "
                     f"Valid IUPAC characters are: {sorted(set(dna_utils.IUPAC_TO_DNA.keys()) - set('acgtryswkmbdhvn'))} "
-                    f"(plus ignore characters: {sorted(dna_utils.IGNORE_CHARS)})"
+                    f"(plus '{NON_MUTABLE_CHAR}' for a non-mutable position and ignore "
+                    f"characters: {sorted(dna_utils.IGNORE_CHARS)})"
                 )
             self._allowed_bases_per_pos = allowed_bases_per_pos
             self._mutation_counts_from_allowed = mutation_counts
@@ -387,10 +420,12 @@ class MutagenizeOp(Operation):
         """Get mutable positions and their valid mutation options.
 
         Returns a tuple of (mutable_logical_positions, mutation_options_per_position).
-        Positions where wt is the only allowed char are excluded.
+        Positions with no mutation target, including those marked NON_MUTABLE_CHAR,
+        are excluded.
 
         When allowed_chars is set, also validates that the input sequence has
-        allowed characters at each position.
+        allowed characters at each position. allowed_mut_chars imposes no such
+        constraint, since it names mutation targets rather than permitted content.
         """
         mutable_positions = []
         mutation_options = []
@@ -403,17 +438,21 @@ class MutagenizeOp(Operation):
                 # Validate length
                 if len(self._allowed_bases_per_pos) != len(valid_char_positions):
                     raise ValueError(
-                        f"allowed_chars length ({len(self._allowed_bases_per_pos)}) must match "
-                        f"sequence length ({len(valid_char_positions)})"
+                        f"{self._spec_arg_name} length ({len(self._allowed_bases_per_pos)}) "
+                        f"must match sequence length ({len(valid_char_positions)})"
                     )
                 # Get pre-computed allowed bases at this position
                 allowed_bases_upper = self._allowed_bases_per_pos[logical_pos]
 
-                # Validate that wt is in the allowed set
-                if wt_upper not in allowed_bases_upper:
+                # allowed_chars must permit the base the parent already carries
+                if (
+                    not self._targets_only
+                    and allowed_bases_upper
+                    and wt_upper not in allowed_bases_upper
+                ):
                     raise ValueError(
                         f"Sequence character '{wt}' at position {logical_pos} is not in "
-                        f"allowed_chars '{self.allowed_chars[logical_pos]}' (allowed: {sorted(allowed_bases_upper)})"
+                        f"allowed_chars '{self._spec_chars[logical_pos]}' (allowed: {sorted(allowed_bases_upper)})"
                     )
 
                 # Get mutation targets (allowed bases minus wt), preserving case
@@ -421,6 +460,20 @@ class MutagenizeOp(Operation):
                     valid_muts = [b.lower() for b in sorted(allowed_bases_upper) if b != wt_upper]
                 else:
                     valid_muts = [b for b in sorted(allowed_bases_upper) if b != wt_upper]
+
+                # Sequential enumeration is built from the spec alone, before any parent
+                # sequence is seen, so the parent base must not remove an option.
+                if (
+                    self._targets_only
+                    and self._mode == "sequential"
+                    and len(valid_muts) != len(allowed_bases_upper)
+                ):
+                    raise ValueError(
+                        f"mode='sequential' requires allowed_mut_chars to exclude the base "
+                        f"the parent already carries, but position {logical_pos} lists "
+                        f"'{wt}', which the parent carries there. Use mode='random', or "
+                        f"drop '{wt}' from that position."
+                    )
             else:
                 # No restriction: all non-wt bases are valid
                 valid_muts = dna_utils.MUTATIONS_DICT[wt]
