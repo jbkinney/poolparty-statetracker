@@ -191,10 +191,14 @@ def generate_library(
     # Pandas >=3.0 infers StringDtype for string columns, which coerces None
     # to NaN. Restore None by forcing object dtype so downstream code sees
     # None (not NaN) for null values.
+    # The column's own mask is used rather than pd.isna on each value, because
+    # pd.isna returns an elementwise array for a list-valued design card, such
+    # as the starts of a multiscan.
     for col in df.columns:
-        if df[col].isna().any():
+        mask = df[col].isna()
+        if mask.any():
             df[col] = pd.Series(
-                [None if pd.isna(v) else v for v in df[col]],
+                [None if m else v for m, v in zip(mask, df[col])],
                 dtype=object,
                 index=df.index,
             )

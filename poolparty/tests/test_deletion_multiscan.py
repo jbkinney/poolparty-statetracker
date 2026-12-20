@@ -299,3 +299,28 @@ class TestDeletionMultiscanPositions:
         df = result.generate_library(num_seqs=20, seed=42)
         for seq in df["seq"]:
             assert seq.count("-") == 6
+
+
+class TestDeletionMultiscanCards:
+    """Test design cards, whose values are lists of positions."""
+
+    def test_starts_card_survives_a_stack(self):
+        """Test that a list-valued card tolerates the nulls a stack creates."""
+        with pp.Party() as party:
+            bg = pp.from_seqs(["AAAAAAAAAAAAAAAAAA"])  # 18 chars
+            two = deletion_multiscan(
+                bg, deletion_length=1, num_deletions=2, cards=["starts"]
+            ).named("two")
+            three = deletion_multiscan(
+                bg, deletion_length=1, num_deletions=3, cards=["starts"]
+            ).named("three")
+            both = pp.stack([two, three]).named("both")
+
+        df = both.generate_library(num_cycles=2, seed=42)
+        cols = [c for c in df.columns if c.endswith(".starts")]
+        assert len(cols) == 2
+        assert len(df) == 4
+        for col in cols:
+            filled = [v for v in df[col] if v is not None]
+            assert len(filled) == 2
+            assert all(isinstance(v, (list, tuple)) for v in filled)
