@@ -198,3 +198,71 @@ class TestRetrievalErrors:
             pp.from_seq("ACGT")
             with pytest.raises(KeyError):
                 party.get_op_by_name("nonexistent")
+
+
+class TestNameComposition:
+    """Tests for set_name_sep, prefix_index and prefix_order."""
+
+    @staticmethod
+    def _names(pool, **kwargs):
+        return list(pool.to_df(num_cycles=1, seed=0, show_progress=False, **kwargs)["name"])
+
+    def test_default_separator_is_underscore(self):
+        """An operation's index follows its prefix after an underscore."""
+        with pp.Party():
+            pool = pp.from_seqs(["AA"], seq_names=["s0"]).mutagenize(
+                num_mutations=1, mode="random", num_states=2, prefix="sub"
+            )
+            assert self._names(pool) == ["s0.sub_0", "s0.sub_1"]
+
+    def test_set_name_sep(self):
+        """set_name_sep replaces the underscore between prefix and index."""
+        with pp.Party():
+            pp.set_name_sep("_v")
+            pool = pp.from_seqs(["AA"], seq_names=["s0"]).mutagenize(
+                num_mutations=1, mode="random", num_states=2, prefix="sub"
+            )
+            assert self._names(pool) == ["s0.sub_v0", "s0.sub_v1"]
+
+    def test_prefix_index_false_drops_the_index(self):
+        """labeled(index=False) leaves the prefix alone in the name."""
+        with pp.Party():
+            seeds = pp.from_seqs(["AA"], seq_names=["s0"])
+            sub = seeds.mutagenize(num_mutations=1, mode="random", num_states=2, prefix="sub")
+            stack = pp.stack([sub]).labeled(prefix="lib", index=False)
+            assert self._names(stack) == ["s0.sub_0.lib", "s0.sub_1.lib"]
+
+    def test_prefix_order_reorders_the_name(self):
+        """Lower prefix_order comes first, whatever the DAG order."""
+        with pp.Party():
+            seeds = pp.from_seqs(["AA"], seq_names=["s0"]).labeled(order=2)
+            sub = seeds.mutagenize(
+                num_mutations=1, mode="random", num_states=2, prefix="sub"
+            ).labeled(order=3)
+            stack = pp.stack([sub]).labeled(prefix="lib", index=False, order=0)
+            assert self._names(stack) == ["lib.s0.sub_0", "lib.s0.sub_1"]
+
+    def test_equal_order_keeps_dag_order(self):
+        """Operations left at the default order are named sources first."""
+        with pp.Party():
+            seeds = pp.from_seqs(["AA"], seq_names=["s0"])
+            sub = seeds.mutagenize(num_mutations=1, mode="random", num_states=2, prefix="sub")
+            stack = pp.stack([sub], prefix="st")
+            assert self._names(stack) == ["s0.sub_0.st_0", "s0.sub_1.st_0"]
+
+    def test_labeled_sets_prefix_and_returns_self(self):
+        """labeled() can give an operation its prefix and chains."""
+        with pp.Party():
+            seeds = pp.from_seqs(["AA"], seq_names=["s0"])
+            sub = seeds.mutagenize(num_mutations=1, mode="random", num_states=2)
+            assert sub.labeled(prefix="sub") is sub
+            assert self._names(sub) == ["s0.sub_0", "s0.sub_1"]
+
+    def test_prefix_sep_overrides_name_sep(self):
+        """labeled(sep=...) sets the separator for one operation only."""
+        with pp.Party():
+            pp.set_name_sep("_v")
+            seeds = pp.from_seqs(["AA"], seq_names=["s0"])
+            sub = seeds.mutagenize(num_mutations=1, mode="random", num_states=2, prefix="sub")
+            rep = sub.repeat(2, prefix="rep").labeled(sep="")
+            assert self._names(rep)[:2] == ["s0.sub_v0.rep0", "s0.sub_v0.rep1"]

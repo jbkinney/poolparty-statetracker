@@ -116,6 +116,10 @@ class Operation:
             self._natural_num_states = validated_num_states
         # Sequence naming attributes
         self.prefix: Optional[str] = prefix
+        # Naming controls, set after construction with Pool.labeled()
+        self.prefix_index: bool = True
+        self.prefix_order: Real = 0
+        self.prefix_sep: Optional[str] = None
 
         # Region handling
         self._region = region
@@ -420,6 +424,10 @@ class Operation:
         Returns list of name elements in the order they should appear.
         Default: [prefix_state.value] when active, [] otherwise.
         For stateless random operations, uses global_state if provided.
+        With ``prefix_index`` False the index is left off and the element is
+        the prefix alone. ``prefix_order`` decides where the element lands in
+        the final name, and ``prefix_sep`` overrides the Party's ``name_sep``
+        for this operation; see ``Pool.labeled``.
 
         Parameters
         ----------
@@ -437,16 +445,17 @@ class Operation:
             return []
         if not self.state.is_active:
             return []  # Inactive branch - no name contribution
-        if self.mode == "fixed":
-            return [f"{self.prefix}"]  # Fixed: just prefix
-        elif self.action_uniquely_determined_by_state:
+        if self.mode == "fixed" or not self.prefix_index:
+            return [f"{self.prefix}"]  # Just the prefix, with no index
+        sep = self.prefix_sep if self.prefix_sep is not None else self._party._config.name_sep
+        if self.action_uniquely_determined_by_state:
             # Padding based on operation's own num_states
             width = len(str(self.state.num_values - 1)) if self.state.num_values > 1 else 1
-            return [f"{self.prefix}_{self.state.value:0{width}d}"]
+            return [f"{self.prefix}{sep}{self.state.value:0{width}d}"]
         else:
             # Stateless random: padding based on total sequences being generated
             width = len(str(max_global_state)) if max_global_state else 1
-            return [f"{self.prefix}_{global_state:0{width}d}"]
+            return [f"{self.prefix}{sep}{global_state:0{width}d}"]
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(id={self._id}, name={self.name!r}, mode={self.mode!r}, num_states={self.num_states})"

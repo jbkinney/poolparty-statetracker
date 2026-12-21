@@ -1,6 +1,7 @@
 """Pool class for poolparty."""
 
 import logging
+from numbers import Real
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,45 @@ class Pool(CommonOpsMixin, ScanOpsMixin, GenericFixedOpsMixin, StateOpsMixin, Re
     def named(self, name: str) -> Self:
         """Set the name of this pool, return self for chaining."""
         self.name = name
+        return self
+
+    def labeled(
+        self,
+        prefix: Optional[str] = None,
+        index: Optional[bool] = None,
+        order: Optional[Real] = None,
+        sep: Optional[str] = None,
+    ) -> Self:
+        """Set how this pool's operation contributes to sequence names.
+
+        Each operation with a prefix contributes one element to the name, and
+        the elements are joined with ".". Returns self for chaining.
+
+        Parameters
+        ----------
+        prefix : Optional[str]
+            The element's text. Same as the ``prefix`` argument of the factory
+            that made this pool.
+        index : Optional[bool]
+            Whether the operation's state index follows the prefix. False gives
+            the prefix alone, which is useful for a stack, whose index is the
+            number of the child it drew from.
+        order : Optional[Real]
+            Where the element lands in the name; lower comes first. Elements
+            with equal order stay in the order of the DAG, sources first,
+            which is the default for every operation.
+        sep : Optional[str]
+            What separates the prefix from the index for this operation,
+            overriding the Party's ``name_sep``.
+        """
+        if prefix is not None:
+            self.operation.prefix = prefix
+        if index is not None:
+            self.operation.prefix_index = index
+        if order is not None:
+            self.operation.prefix_order = order
+        if sep is not None:
+            self.operation.prefix_sep = sep
         return self
 
     def copy(self, name: Optional[str] = None) -> Self:

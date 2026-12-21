@@ -165,6 +165,7 @@ __all__ = [
     "configure_logging",
     "toggle_styles",
     "toggle_cards",
+    "set_name_sep",
     "set_progress_mode",
     "Pool",
     "DnaPool",
@@ -309,6 +310,19 @@ def toggle_cards(on: bool = True) -> None:
     if party is None:
         raise RuntimeError("No active Party context.")
     party._config.suppress_cards = not on
+
+
+def set_name_sep(sep: str = "_") -> None:
+    """Set what separates an operation's prefix from its index in sequence names.
+
+    The default "_" gives names like ``seed.v_003``; ``set_name_sep("")`` gives
+    ``seed.v003``. The "." between the contributions of successive operations is
+    not affected.
+    """
+    party = get_active_party()
+    if party is None:
+        raise RuntimeError("No active Party context.")
+    party._config.name_sep = sep
 
 
 def set_progress_mode(mode: str = "auto") -> None:

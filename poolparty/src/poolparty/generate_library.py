@@ -6,6 +6,8 @@ logger = logging.getLogger(__name__)
 
 import warnings
 
+from numbers import Real
+
 import numpy as np
 import pandas as pd
 
@@ -283,8 +285,8 @@ def _compute_one(
     # to all parent pool and operation states in the DAG.
     pool.state.value = global_state % pool.state.num_values
 
-    # Collect all name contributions from operations in topological order
-    all_contributions: list[str] = []
+    # Collect all name contributions, tagged for ordering by prefix_order
+    all_contributions: list[tuple[Real, int, str]] = []
 
     # Iterates over the operations in topological order (sources to final).
     for op in sorted_ops:
@@ -311,7 +313,10 @@ def _compute_one(
         seq_cache[op.id] = output_seq
 
         # Collect name contributions from this operation
-        all_contributions.extend(op.compute_name_contributions(global_state, max_global_state))
+        all_contributions.extend(
+            (op.prefix_order, len(all_contributions), part)
+            for part in op.compute_name_contributions(global_state, max_global_state)
+        )
 
         # Process design cards if this operation has cards requested
         if op.has_cards:
@@ -344,8 +349,12 @@ def _compute_one(
     else:
         row["seq"] = final_seq.string
 
-    # Compute final name from contributions (already in topological order)
-    final_name = ".".join(all_contributions) if all_contributions else None
+    # Compute final name: parts ordered by prefix_order, then topologically
+    final_name = (
+        ".".join(part for _, _, part in sorted(all_contributions, key=lambda c: c[:2]))
+        if all_contributions
+        else None
+    )
     row["name"] = final_name
 
     # Get inline styles from final Seq object (only if requested)

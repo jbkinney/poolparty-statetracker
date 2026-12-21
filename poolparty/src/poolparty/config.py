@@ -13,6 +13,7 @@ class Config:
         self.suppress_styles: bool = False
         self.suppress_cards: bool = False
         self.progress_mode: str = "auto"
+        self.name_sep: str = "_"
 
     def __repr__(self) -> str:
         return (

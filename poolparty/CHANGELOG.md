@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Sequence names can now be composed rather than only read off the DAG.
+  `set_name_sep` chooses what separates an operation's prefix from its index,
+  the default being `_` as before. `Pool.labeled(prefix=, index=, order=)` sets
+  the three naming controls on a pool's operation after it is built, so no
+  factory signature changes: `index=False` leaves the prefix alone with no
+  index, which suits a stack, whose index is the number of the child it drew
+  from, and `order` places the element in the name, lower first, with elements
+  of equal order staying in DAG order, sources first, as they are now. `sep`
+  overrides `name_sep` for one operation.
+
 ### Changed
 - The short-k linguistic-complexity score now remains within its documented
   0--1 range for IUPAC codes and gaps, validates that `k_range` is nonempty and
